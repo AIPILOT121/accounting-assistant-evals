@@ -48,7 +48,7 @@ Against a real model (any OpenAI-compatible endpoint):
 
 ```bash
 pip install -r requirements.txt
-set OPENAI_API_KEY=...                           # Windows; use export on macOS/Linux
+$env:OPENAI_API_KEY = "..."                      # PowerShell; use export on macOS/Linux
 python run_evals.py --model gpt-4.1-mini --prompt prompts/system_v1.md
 python run_evals.py --model gpt-4.1-mini --prompt prompts/system_v2.md
 ```
