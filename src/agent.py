@@ -4,8 +4,23 @@ Works with any OpenAI-compatible endpoint (OpenAI, OpenRouter, Gemini's OpenAI
 endpoint, a local Ollama server). Set OPENAI_API_KEY and, if needed, OPENAI_BASE_URL.
 """
 import json
+import time
 
 from .tools import TOOL_SPECS, run_tool
+
+RETRY_WAITS = [10, 20, 40, 60, 60]  # seconds; free tiers allow only a few requests a minute
+
+
+def _create(client, **kwargs):
+    from openai import RateLimitError
+
+    for wait in RETRY_WAITS:
+        try:
+            return client.chat.completions.create(**kwargs)
+        except RateLimitError:
+            print(f"      rate limited, waiting {wait}s...")
+            time.sleep(wait)
+    return client.chat.completions.create(**kwargs)  # last try; raises if still limited
 
 
 def run_llm(model, system_prompt, question, max_turns=8):
@@ -15,7 +30,7 @@ def run_llm(model, system_prompt, question, max_turns=8):
     messages = [{"role": "system", "content": system_prompt}, {"role": "user", "content": question}]
     calls = []
     for _ in range(max_turns):
-        resp = client.chat.completions.create(model=model, messages=messages, tools=TOOL_SPECS)
+        resp = _create(client, model=model, messages=messages, tools=TOOL_SPECS)
         msg = resp.choices[0].message
         if not msg.tool_calls:
             return msg.content or "", calls

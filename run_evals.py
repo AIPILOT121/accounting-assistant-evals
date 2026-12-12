@@ -7,6 +7,7 @@ Examples:
 """
 import argparse
 import json
+import time
 from collections import defaultdict
 from datetime import datetime
 from pathlib import Path
@@ -35,20 +36,28 @@ def main():
     ap.add_argument("--prompt", default="prompts/system_v2.md")
     ap.add_argument("--cases", default="evals/cases.jsonl")
     ap.add_argument("--only", help="run only cases whose id starts with this")
+    ap.add_argument("--delay", type=float, default=0, help="seconds to wait between cases (free-tier rate limits)")
     args = ap.parse_args()
 
     prompt_text = (ROOT / args.prompt).read_text(encoding="utf-8").replace("{today}", REFERENCE_DATE)
     cases = [c for c in load_cases(ROOT / args.cases) if not args.only or c["id"].startswith(args.only)]
 
     rows, by_cat = [], defaultdict(lambda: [0, 0])
-    for case in cases:
+    for i, case in enumerate(cases):
+        if i and args.delay and not args.model.startswith("baseline:"):
+            time.sleep(args.delay)
         try:
             response, calls = answer(args.model, prompt_text, case["question"])
         except Exception as e:
             if not rows:  # first call failed: almost always setup (key, base URL, model name), not the model
                 detail = getattr(e, "body", None) or getattr(getattr(e, "response", None), "text", "")
                 raise SystemExit(f"API call failed before any case ran, so no report was written:\n  {e}\n  {detail}")
-            response, calls = f"[error: {e}]", []  # later errors count as failed cases
+            response, calls = f"[error: {e}]", []
+        if response.startswith("[error"):  # API problem, not a model answer: excluded from the score
+            rows.append({"id": case["id"], "category": case["category"], "question": case["question"],
+                         "passed": None, "problems": ["API error"], "response": response, "tool_calls": calls})
+            print(f"ERROR {case['id']:<13} {response[:120]}")
+            continue
         passed, problems = grade(case, response)
         by_cat[case["category"]][0] += passed
         by_cat[case["category"]][1] += 1
@@ -56,7 +65,9 @@ def main():
                      "passed": passed, "problems": problems, "response": response, "tool_calls": calls})
         print(f"{'PASS' if passed else 'FAIL'}  {case['id']:<13} {'; '.join(problems)}")
 
-    total = sum(r["passed"] for r in rows)
+    errors = [r for r in rows if r["passed"] is None]
+    graded = [r for r in rows if r["passed"] is not None]
+    total = sum(r["passed"] for r in graded)
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
     tag = args.model.replace(":", "-").replace("/", "-")
     if not args.model.startswith("baseline:"):  # baselines ignore the prompt
@@ -67,17 +78,19 @@ def main():
 
     lines = [f"# {args.model} with {args.prompt}", "",
              f"Run {stamp}. Reference date: {REFERENCE_DATE}.", "",
-             f"**Overall: {total}/{len(rows)} passed**", "",
+             f"**Overall: {total}/{len(graded)} passed**"
+             + (f" ({len(errors)} cases not run because of API errors: {', '.join(r['id'] for r in errors)})" if errors else ""), "",
              "| Category | Passed |", "|---|---|"]
     lines += [f"| {cat} | {p}/{n} |" for cat, (p, n) in sorted(by_cat.items())]
     lines += ["", "## Failures", ""]
     for r in rows:
-        if not r["passed"]:
+        if r["passed"] is False:
             lines += [f"### {r['id']}: {r['question']}", f"- Problems: {'; '.join(r['problems'])}",
                       f"- Response: {r['response'][:500]}", ""]
     report = out_dir / f"{stamp}__{tag}.md"
     report.write_text("\n".join(lines), encoding="utf-8")
-    print(f"\n{total}/{len(rows)} passed. Report: {report.relative_to(ROOT)}")
+    note = f" ({len(errors)} API errors, not counted; rerun with a larger --delay)" if errors else ""
+    print(f"\n{total}/{len(graded)} passed{note}. Report: {report.relative_to(ROOT)}")
 
 
 if __name__ == "__main__":
