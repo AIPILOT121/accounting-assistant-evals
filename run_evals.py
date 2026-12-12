@@ -46,7 +46,8 @@ def main():
             response, calls = answer(args.model, prompt_text, case["question"])
         except Exception as e:
             if not rows:  # first call failed: almost always setup (key, base URL, model name), not the model
-                raise SystemExit(f"API call failed before any case ran, so no report was written:\n  {e}")
+                detail = getattr(e, "body", None) or getattr(getattr(e, "response", None), "text", "")
+                raise SystemExit(f"API call failed before any case ran, so no report was written:\n  {e}\n  {detail}")
             response, calls = f"[error: {e}]", []  # later errors count as failed cases
         passed, problems = grade(case, response)
         by_cat[case["category"]][0] += passed
