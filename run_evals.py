@@ -44,8 +44,10 @@ def main():
     for case in cases:
         try:
             response, calls = answer(args.model, prompt_text, case["question"])
-        except Exception as e:  # keep going; an API error is a failed case, not a crashed run
-            response, calls = f"[error: {e}]", []
+        except Exception as e:
+            if not rows:  # first call failed: almost always setup (key, base URL, model name), not the model
+                raise SystemExit(f"API call failed before any case ran, so no report was written:\n  {e}")
+            response, calls = f"[error: {e}]", []  # later errors count as failed cases
         passed, problems = grade(case, response)
         by_cat[case["category"]][0] += passed
         by_cat[case["category"]][1] += 1
