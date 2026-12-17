@@ -57,6 +57,8 @@ For OpenRouter, Gemini or a local Ollama server, also set `OPENAI_BASE_URL`. Eac
 
 ## Results so far
 
+A 6-page print-ready summary of these results is in [`docs/chartbook.pdf`](docs/chartbook.pdf) (rebuild with `python docs/build_chartbook.py`).
+
 Run on 13 December 2026, one run each (`--delay 15` for the free-tier rate limit). Reports are in `results/`.
 
 | Assistant | Passed |
